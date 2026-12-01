@@ -73,4 +73,18 @@ public class TicketPolicy {
         }
         return assigneeId.equals(actor.id()) && ticket.getAssignee() == null;
     }
+
+    public boolean canComment(AuthUser actor, Ticket ticket) {
+        return ticket.getStatus() != CLOSED && actor.can("COMMENT_CREATE") && canView(actor, ticket);
+    }
+
+    public boolean canSeeInternalNotes(AuthUser actor) {
+        return actor.can("COMMENT_INTERNAL");
+    }
+
+    public boolean canLogIntervention(AuthUser actor, Ticket ticket) {
+        return ticket.getStatus() != CLOSED
+                && actor.can("INTERVENTION_CREATE")
+                && (ticket.isAssignedTo(actor.id()) || actor.can("TICKET_ASSIGN"));
+    }
 }

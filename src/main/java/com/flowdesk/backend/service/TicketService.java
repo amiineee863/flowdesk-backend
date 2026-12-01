@@ -193,7 +193,9 @@ public class TicketService {
                 policy.canAssignAnyone(actor, ticket),
                 policy.canTakeOver(actor, ticket),
                 policy.allowedTransitions(actor, ticket),
-                false, false, false);
+                policy.canComment(actor, ticket),
+                policy.canComment(actor, ticket) && policy.canSeeInternalNotes(actor),
+                policy.canLogIntervention(actor, ticket));
         return TicketResponse.from(ticket, actions);
     }
 
