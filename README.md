@@ -131,6 +131,8 @@ docker compose --profile app up -d --build
 
 The API is then at http://localhost:8080 and Swagger UI at http://localhost:8080/swagger-ui.html.
 
+To run the API, database and web client together, use the compose file in [flowdesk-frontend](https://github.com/amiineee863/flowdesk-frontend-#running-the-whole-application-with-docker).
+
 ## API overview
 
 | Method | Endpoint | Description |
