@@ -4,6 +4,7 @@ import com.flowdesk.backend.dto.common.PageResponse;
 import com.flowdesk.backend.dto.ticket.*;
 import com.flowdesk.backend.entity.Ticket;
 import com.flowdesk.backend.entity.TicketEventType;
+import com.flowdesk.backend.entity.TicketHistory;
 import com.flowdesk.backend.entity.TicketPriority;
 import com.flowdesk.backend.entity.TicketStatus;
 import com.flowdesk.backend.entity.User;
@@ -174,8 +175,14 @@ public class TicketService {
     @Transactional(readOnly = true)
     public List<TicketHistoryResponse> history(Long id, AuthUser actor) {
         findVisible(id, actor);
+        boolean seesInternal = policy.canSeeInternalNotes(actor);
         return historyRepository.findByTicketIdOrderByCreatedAtAscIdAsc(id).stream()
+                .filter(h -> seesInternal || !isInternalNote(h))
                 .map(TicketHistoryResponse::from).toList();
+    }
+
+    private static boolean isInternalNote(TicketHistory entry) {
+        return entry.getEventType() == TicketEventType.COMMENTED && "internal".equals(entry.getNewValue());
     }
 
     Ticket findVisible(Long id, AuthUser actor) {

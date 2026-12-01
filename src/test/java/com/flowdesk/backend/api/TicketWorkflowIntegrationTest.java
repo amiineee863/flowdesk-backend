@@ -44,6 +44,10 @@ class TicketWorkflowIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].internal").value(false));
         perform(get("/api/tickets/" + id + "/comments"), agent).andExpect(jsonPath("$", hasSize(2)));
+        perform(get("/api/tickets/" + id + "/history"), employee)
+                .andExpect(jsonPath("$[?(@.newValue == 'internal')]", hasSize(0)));
+        perform(get("/api/tickets/" + id + "/history"), agent)
+                .andExpect(jsonPath("$[?(@.newValue == 'internal')]", hasSize(1)));
 
         perform(post("/api/tickets/" + id + "/comments"), employee, "{\"body\":\"Dropped it off\"}")
                 .andExpect(status().isCreated());
