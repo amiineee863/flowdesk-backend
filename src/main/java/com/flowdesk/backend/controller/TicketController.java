@@ -64,4 +64,16 @@ public class TicketController {
                                  @AuthenticationPrincipal AuthUser actor) {
         return ticketService.update(id, request, actor);
     }
+
+    @PatchMapping("/{id}/status")
+    public TicketResponse changeStatus(@PathVariable Long id, @Valid @RequestBody ChangeStatusRequest request,
+                                       @AuthenticationPrincipal AuthUser actor) {
+        return ticketService.changeStatus(id, request, actor);
+    }
+
+    @PatchMapping("/{id}/assignee")
+    public TicketResponse assign(@PathVariable Long id, @RequestBody AssignTicketRequest request,
+                                 @AuthenticationPrincipal AuthUser actor) {
+        return ticketService.assign(id, request, actor);
+    }
 }

@@ -4,6 +4,8 @@ import com.flowdesk.backend.dto.common.PageResponse;
 import com.flowdesk.backend.dto.ticket.*;
 import com.flowdesk.backend.entity.Ticket;
 import com.flowdesk.backend.entity.TicketPriority;
+import com.flowdesk.backend.entity.TicketStatus;
+import com.flowdesk.backend.entity.User;
 import com.flowdesk.backend.exception.ApiException;
 import com.flowdesk.backend.repository.TicketRepository;
 import com.flowdesk.backend.repository.UserRepository;
@@ -14,8 +16,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
-import java.util.Set;
 
 import static com.flowdesk.backend.repository.TicketSpecifications.matching;
 import static com.flowdesk.backend.repository.TicketSpecifications.visibleTo;
@@ -86,6 +89,61 @@ public class TicketService {
         return toResponse(ticket, actor);
     }
 
+    @Transactional
+    public TicketResponse changeStatus(Long id, ChangeStatusRequest request, AuthUser actor) {
+        Ticket ticket = findVisible(id, actor);
+        TicketStatus target = request.status();
+        if (!ticket.getStatus().canMoveTo(target)) {
+            throw ApiException.badRequest("Cannot move a ticket from " + ticket.getStatus() + " to " + target);
+        }
+        if (!policy.allowedTransitions(actor, ticket).contains(target)) {
+            throw ApiException.forbidden("You cannot move this ticket to " + target);
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        switch (target) {
+            case RESOLVED -> {
+                if (request.resolution() == null || request.resolution().isBlank()) {
+                    throw ApiException.badRequest("A resolution is required to resolve a ticket");
+                }
+                ticket.setResolution(request.resolution().trim());
+                ticket.setResolvedAt(now);
+            }
+            case CLOSED -> ticket.setClosedAt(now);
+            case OPEN, IN_PROGRESS, PENDING -> {
+                if (ticket.getStatus() == TicketStatus.RESOLVED) {
+                    ticket.setResolvedAt(null);
+                    ticket.setResolution(null);
+                }
+            }
+        }
+        if (target == TicketStatus.IN_PROGRESS && ticket.getAssignee() == null && actor.can("TICKET_ASSIGN_SELF")) {
+            ticket.setAssignee(userRepository.getReferenceById(actor.id()));
+        }
+        ticket.setStatus(target);
+        ticketRepository.flush();
+        return toResponse(ticketRepository.findDetailedById(id).orElseThrow(), actor);
+    }
+
+    @Transactional
+    public TicketResponse assign(Long id, AssignTicketRequest request, AuthUser actor) {
+        Ticket ticket = findVisible(id, actor);
+        Long assigneeId = request.assigneeId();
+        if (!policy.canAssign(actor, ticket, assigneeId)) {
+            throw ApiException.forbidden("You cannot change the assignee of this ticket");
+        }
+        if (assigneeId == null) {
+            ticket.setAssignee(null);
+        } else {
+            User assignee = userRepository.findWithRolesById(assigneeId)
+                    .orElseThrow(() -> ApiException.notFound("User", assigneeId));
+            if (!assignee.isEnabled() || UserService.SUPPORT_ROLES.stream().noneMatch(assignee::hasRole)) {
+                throw ApiException.badRequest(assignee.getFullName() + " cannot be assigned tickets");
+            }
+            ticket.setAssignee(assignee);
+        }
+        return toResponse(ticket, actor);
+    }
+
     Ticket findVisible(Long id, AuthUser actor) {
         Ticket ticket = ticketRepository.findDetailedById(id).orElseThrow(() -> ApiException.notFound("Ticket", id));
         if (!policy.canView(actor, ticket)) {
@@ -98,7 +156,10 @@ public class TicketService {
         var actions = new TicketResponse.Actions(
                 policy.canEdit(actor, ticket),
                 policy.canChangePriority(actor) && policy.canEdit(actor, ticket),
-                false, false, Set.of(), false, false, false);
+                policy.canAssignAnyone(actor, ticket),
+                policy.canTakeOver(actor, ticket),
+                policy.allowedTransitions(actor, ticket),
+                false, false, false);
         return TicketResponse.from(ticket, actions);
     }
 

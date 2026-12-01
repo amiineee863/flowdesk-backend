@@ -32,4 +32,45 @@ public class TicketPolicy {
     public boolean canChangePriority(AuthUser actor) {
         return actor.can("TICKET_UPDATE");
     }
+
+    public Set<TicketStatus> allowedTransitions(AuthUser actor, Ticket ticket) {
+        Set<TicketStatus> next = ticket.getStatus().nextStatuses();
+        if (actor.can("TICKET_UPDATE")) {
+            return next;
+        }
+        if (!ticket.isRequestedBy(actor.id())) {
+            return EnumSet.noneOf(TicketStatus.class);
+        }
+        Set<TicketStatus> allowed = EnumSet.noneOf(TicketStatus.class);
+        if (ticket.getStatus() == OPEN) {
+            allowed.add(CLOSED);
+        }
+        if (ticket.getStatus() == RESOLVED) {
+            allowed.add(CLOSED);
+            allowed.add(OPEN);
+        }
+        allowed.retainAll(next);
+        return allowed;
+    }
+
+    public boolean canAssignAnyone(AuthUser actor, Ticket ticket) {
+        return ticket.getStatus() != CLOSED && actor.can("TICKET_ASSIGN");
+    }
+
+    public boolean canTakeOver(AuthUser actor, Ticket ticket) {
+        return ticket.getStatus() != CLOSED && actor.can("TICKET_ASSIGN_SELF") && ticket.getAssignee() == null;
+    }
+
+    public boolean canAssign(AuthUser actor, Ticket ticket, Long assigneeId) {
+        if (canAssignAnyone(actor, ticket)) {
+            return true;
+        }
+        if (ticket.getStatus() == CLOSED || !actor.can("TICKET_ASSIGN_SELF")) {
+            return false;
+        }
+        if (assigneeId == null) {
+            return ticket.isAssignedTo(actor.id());
+        }
+        return assigneeId.equals(actor.id()) && ticket.getAssignee() == null;
+    }
 }
