@@ -3,10 +3,12 @@ package com.flowdesk.backend.service;
 import com.flowdesk.backend.dto.common.PageResponse;
 import com.flowdesk.backend.dto.ticket.*;
 import com.flowdesk.backend.entity.Ticket;
+import com.flowdesk.backend.entity.TicketEventType;
 import com.flowdesk.backend.entity.TicketPriority;
 import com.flowdesk.backend.entity.TicketStatus;
 import com.flowdesk.backend.entity.User;
 import com.flowdesk.backend.exception.ApiException;
+import com.flowdesk.backend.repository.TicketHistoryRepository;
 import com.flowdesk.backend.repository.TicketRepository;
 import com.flowdesk.backend.repository.UserRepository;
 import com.flowdesk.backend.security.AuthUser;
@@ -18,7 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static com.flowdesk.backend.repository.TicketSpecifications.matching;
 import static com.flowdesk.backend.repository.TicketSpecifications.visibleTo;
@@ -38,11 +42,16 @@ public class TicketService {
     private final TicketRepository ticketRepository;
     private final UserRepository userRepository;
     private final TicketPolicy policy;
+    private final TicketHistoryService history;
+    private final TicketHistoryRepository historyRepository;
 
-    public TicketService(TicketRepository ticketRepository, UserRepository userRepository, TicketPolicy policy) {
+    public TicketService(TicketRepository ticketRepository, UserRepository userRepository, TicketPolicy policy,
+                         TicketHistoryService history, TicketHistoryRepository historyRepository) {
         this.ticketRepository = ticketRepository;
         this.userRepository = userRepository;
         this.policy = policy;
+        this.history = history;
+        this.historyRepository = historyRepository;
     }
 
     @Transactional(readOnly = true)
@@ -66,6 +75,7 @@ public class TicketService {
         ticket.setPriority(request.priority() == null ? TicketPriority.MEDIUM : request.priority());
         ticket.setRequester(userRepository.getReferenceById(actor.id()));
         ticketRepository.saveAndFlush(ticket);
+        history.record(ticket, actor, TicketEventType.CREATED);
         return toResponse(ticketRepository.findDetailedById(ticket.getId()).orElseThrow(), actor);
     }
 
@@ -79,8 +89,16 @@ public class TicketService {
             if (!policy.canChangePriority(actor)) {
                 throw ApiException.forbidden("Only support staff can change the priority");
             }
+            history.record(ticket, actor, TicketEventType.PRIORITY_CHANGED, ticket.getPriority(), request.priority());
             ticket.setPriority(request.priority());
             ticket.setDueAt(ticket.getCreatedAt().plus(request.priority().resolutionTarget()));
+        }
+        boolean detailsChanged = !ticket.getTitle().equals(request.title().trim())
+                || !ticket.getDescription().equals(request.description().trim())
+                || ticket.getType() != request.type()
+                || ticket.getCategory() != request.category();
+        if (detailsChanged) {
+            history.record(ticket, actor, TicketEventType.UPDATED);
         }
         ticket.setTitle(request.title().trim());
         ticket.setDescription(request.description().trim());
@@ -118,7 +136,9 @@ public class TicketService {
         }
         if (target == TicketStatus.IN_PROGRESS && ticket.getAssignee() == null && actor.can("TICKET_ASSIGN_SELF")) {
             ticket.setAssignee(userRepository.getReferenceById(actor.id()));
+            history.record(ticket, actor, TicketEventType.ASSIGNED, null, actor.fullName());
         }
+        history.record(ticket, actor, TicketEventType.STATUS_CHANGED, ticket.getStatus(), target);
         ticket.setStatus(target);
         ticketRepository.flush();
         return toResponse(ticketRepository.findDetailedById(id).orElseThrow(), actor);
@@ -131,8 +151,14 @@ public class TicketService {
         if (!policy.canAssign(actor, ticket, assigneeId)) {
             throw ApiException.forbidden("You cannot change the assignee of this ticket");
         }
+        User previous = ticket.getAssignee();
+        if (previous != null && Objects.equals(previous.getId(), assigneeId)) {
+            return toResponse(ticket, actor);
+        }
+        String previousName = previous == null ? null : previous.getFullName();
         if (assigneeId == null) {
             ticket.setAssignee(null);
+            history.record(ticket, actor, TicketEventType.UNASSIGNED, previousName, null);
         } else {
             User assignee = userRepository.findWithRolesById(assigneeId)
                     .orElseThrow(() -> ApiException.notFound("User", assigneeId));
@@ -140,8 +166,16 @@ public class TicketService {
                 throw ApiException.badRequest(assignee.getFullName() + " cannot be assigned tickets");
             }
             ticket.setAssignee(assignee);
+            history.record(ticket, actor, TicketEventType.ASSIGNED, previousName, assignee.getFullName());
         }
         return toResponse(ticket, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TicketHistoryResponse> history(Long id, AuthUser actor) {
+        findVisible(id, actor);
+        return historyRepository.findByTicketIdOrderByCreatedAtAscIdAsc(id).stream()
+                .map(TicketHistoryResponse::from).toList();
     }
 
     Ticket findVisible(Long id, AuthUser actor) {

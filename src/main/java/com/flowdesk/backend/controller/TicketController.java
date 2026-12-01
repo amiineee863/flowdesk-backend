@@ -16,6 +16,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Set;
 
 @RestController
@@ -75,5 +76,10 @@ public class TicketController {
     public TicketResponse assign(@PathVariable Long id, @RequestBody AssignTicketRequest request,
                                  @AuthenticationPrincipal AuthUser actor) {
         return ticketService.assign(id, request, actor);
+    }
+
+    @GetMapping("/{id}/history")
+    public List<TicketHistoryResponse> history(@PathVariable Long id, @AuthenticationPrincipal AuthUser actor) {
+        return ticketService.history(id, actor);
     }
 }
