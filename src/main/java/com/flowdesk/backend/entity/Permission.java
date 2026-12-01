@@ -1,4 +1,3 @@
-
 package com.flowdesk.backend.entity;
 
 import jakarta.persistence.*;
@@ -19,4 +18,7 @@ public class Permission {
 
     @Column(nullable = false, unique = true, length = 100)
     private String name;
+
+    @Column(length = 255)
+    private String description;
 }

@@ -1,4 +1,3 @@
-
 package com.flowdesk.backend.entity;
 
 import jakarta.persistence.*;
@@ -22,6 +21,9 @@ public class Role {
 
     @Column(nullable = false, unique = true, length = 50)
     private String name;
+
+    @Column(length = 255)
+    private String description;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
