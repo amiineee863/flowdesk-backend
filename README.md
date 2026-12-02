@@ -2,7 +2,7 @@
 
 REST API for **FlowDesk**, an IT service management (ITSM) application where employees submit support requests and the IT team triages, assigns, tracks and resolves them.
 
-The web client lives in [flowdesk-frontend](https://github.com/amiineee863/flowdesk-frontend-).
+The web client lives in [flowdesk-frontend](https://github.com/amiineee863/flowdesk-frontend).
 
 ## Features
 
